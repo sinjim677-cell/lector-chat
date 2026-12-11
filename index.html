@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lector de chat</title>
+<style>
+  :root {
+    --bg: #eceff2; --panel: #ffffff; --ink: #14202b; --muted: #5d6b78;
+    --line: #d5dce2; --accent: #0b8f8a; --accent-ink: #ffffff; --speak: #ffe27a; --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11181f; --panel: #1a232c; --ink: #e8eef3; --muted: #93a2af;
+            --line: #2b3844; --accent: #34c4bd; --accent-ink: #08201f; --speak: #5a4b0c; --danger: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .app { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px;
+         grid-template-columns: 340px 1fr; }
+  @media (max-width: 800px) { .app { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+         background: var(--bg); color: var(--ink); font: inherit; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  button { font: inherit; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--ink); font-size: 15px; }
+  .status { font-size: 14px; padding: 8px 10px; border-radius: 8px; background: var(--bg); margin-top: 12px; }
+  .status.on { border-left: 4px solid var(--accent); }
+  .status.off { border-left: 4px solid var(--danger); }
+  .status.connecting { border-left: 4px solid var(--speak); }
+  .chat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #chat { height: calc(100vh - 140px); min-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .msg { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); word-break: break-word; }
+  .msg b { font-weight: 600; }
+  .msg.speaking { background: var(--speak); border-color: transparent; }
+  .msg.skipped { opacity: .45; }
+  .empty { color: var(--muted); padding: 24px 8px; }
+  .small { font-size: 13px; color: var(--muted); }
+  @media (prefers-reduced-motion: no-preference) { .msg { transition: background .2s; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="panel" aria-label="Controles">
+    <h1>Lector de chat de TikTok</h1>
+
+    <label for="user">Tu usuario de TikTok</label>
+    <input type="text" id="user" placeholder="tuusuario" autocomplete="off">
+    <div class="row">
+      <button class="primary" id="btnConnect">Conectar</button>
+      <button id="btnDisconnect">Desconectar</button>
+    </div>
+    <div class="status off" id="status">Sin conexión. Inicia tu directo y pulsa Conectar.</div>
+
+    <h2>Voz</h2>
+    <label for="voice">Voz</label>
+    <select id="voice"></select>
+    <label for="rate">Velocidad: <span id="rateVal">1.0</span></label>
+    <input type="range" id="rate" min="0.6" max="2" step="0.1" value="1">
+    <label for="volume">Volumen: <span id="volVal">100</span>%</label>
+    <input type="range" id="volume" min="0" max="1" step="0.05" value="1">
+    <div class="row">
+      <button id="btnTest">Probar voz</button>
+      <button id="btnPause">Pausar lectura</button>
+      <button id="btnSkip">Saltar</button>
+    </div>
+
+    <h2>Qué se lee</h2>
+    <label class="check"><input type="checkbox" id="readName" checked> Decir el nombre de quien escribe</label>
+    <label class="check"><input type="checkbox" id="skipLinks" checked> Ignorar mensajes con enlaces</label>
+    <label class="check"><input type="checkbox" id="skipCmd" checked> Ignorar comandos (empiezan por !)</label>
+    <label for="maxLen">Máximo de caracteres por mensaje: <span id="maxVal">120</span></label>
+    <input type="range" id="maxLen" min="30" max="300" step="10" value="120">
+    <label for="maxQueue">Mensajes en cola antes de descartar: <span id="queueVal">8</span></label>
+    <input type="range" id="maxQueue" min="1" max="30" step="1" value="8">
+    <label for="blocked">Palabras bloqueadas (separadas por comas)</label>
+    <input type="text" id="blocked" placeholder="palabra1, palabra2" autocomplete="off">
+  </section>
+
+  <section class="panel" aria-label="Chat">
+    <div class="chat-head">
+      <h1 style="margin:0">Chat en directo</h1>
+      <button id="btnClear">Vaciar</button>
+    </div>
+    <div id="chat" aria-live="off"><div class="empty">Aquí aparecerán los mensajes.</div></div>
+    <p class="small">La voz sale por los altavoces de este equipo. Captura el audio de esta pestaña en OBS para que tu audiencia la oiga.</p>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const synth = window.speechSynthesis;
+  const KEY = 'lector-chat-ajustes';
+
+  // ---------- Ajustes (se guardan en el navegador) ----------
+  const fields = ['user','voice','rate','volume','readName','skipLinks','skipCmd','maxLen','maxQueue','blocked'];
+  function save() {
+    const o = {};
+    fields.forEach((f) => { const el = $(f); o[f] = el.type === 'checkbox' ? el.checked : el.value; });
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (_) {}
+  }
+  function load() {
+    try {
+      const o = JSON.parse(localStorage.getItem(KEY) || '{}');
+      fields.forEach((f) => {
+        if (!(f in o) || f === 'voice') return;
+        const el = $(f); if (el.type === 'checkbox') el.checked = o[f]; else el.value = o[f];
+      });
+    } catch (_) {}
+    labels();
+  }
+  function labels() {
+    $('rateVal').textContent = Number($('rate').value).toFixed(1);
+    $('volVal').textContent = Math.round($('volume').value * 100);
+    $('maxVal').textContent = $('maxLen').value;
+    $('queueVal').textContent = $('maxQueue').value;
+  }
+  fields.forEach((f) => $(f).addEventListener('input', () => { labels(); save(); }));
+
+  // ---------- Voces ----------
+  function fillVoices() {
+    const voices = synth.getVoices();
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}').voice; } catch { return null; } })();
+    const sel = $('voice'); sel.innerHTML = '';
+    const sorted = [...voices].sort((a, b) =>
+      (b.lang.startsWith('es') - a.lang.startsWith('es')) || a.name.localeCompare(b.name));
+    sorted.forEach((v) => {
+      const o = document.createElement('option');
+      o.value = v.name; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o);
+    });
+    if (saved && voices.some((v) => v.name === saved)) sel.value = saved;
+  }
+  fillVoices();
+  synth.onvoiceschanged = fillVoices;
+
+  // ---------- Cola de lectura ----------
+  const queue = [];
+  let speaking = false, paused = false, current = null;
+
+  function clean(text) {
+    return text
+      .replace(/\[[^\]]*\]/g, ' ')                              // emotes de TikTok tipo [rose]
+      .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ')  // emojis
+      .replace(/(.)\1{4,}/g, '$1$1$1')                            // "holaaaaaaa" -> "holaaa"
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function shouldSkip(text) {
+    if ($('skipLinks').checked && /(https?:\/\/|www\.|\.[a-z]{2,}\/)/i.test(text)) return true;
+    if ($('skipCmd').checked && text.trim().startsWith('!')) return true;
+    const bad = $('blocked').value.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
+    const low = text.toLowerCase();
+    return bad.some((w) => low.includes(w));
+  }
+
+  function pump() {
+    if (speaking || paused || !queue.length) return;
+    const item = queue.shift();
+    const max = Number($('maxLen').value);
+    let body = clean(item.text);
+    if (!body) { pump(); return; }
+    if (body.length > max) body = body.slice(0, max).replace(/\s+\S*$/, '') + '…';
+    const phrase = $('readName').checked ? `${clean(item.user) || 'Alguien'} dice: ${body}` : body;
+
+    const u = new SpeechSynthesisUtterance(phrase);
+    const v = synth.getVoices().find((x) => x.name === $('voice').value);
+    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'es-ES'; }
+    u.rate = Number($('rate').value);
+    u.volume = Number($('volume').value);
+    speaking = true; current = item;
+    item.el.classList.add('speaking');
+    const done = () => {
+      item.el.classList.remove('speaking');
+      speaking = false; current = null; pump();
+    };
+    u.onend = done; u.onerror = done;
+    synth.speak(u);
+  }
+
+  function enqueue(item) {
+    const limit = Number($('maxQueue').value);
+    while (queue.length >= limit) {            // si hay demasiados, descarta los más antiguos
+      const old = queue.shift(); old.el.classList.add('skipped');
+    }
+    queue.push(item); pump();
+  }
+
+  // ---------- Chat en pantalla ----------
+  const chat = $('chat');
+  function addMessage(user, text, skipped) {
+    const empty = chat.querySelector('.empty'); if (empty) empty.remove();
+    const el = document.createElement('div');
+    el.className = 'msg' + (skipped ? ' skipped' : '');
+    const b = document.createElement('b'); b.textContent = user + ': ';
+    el.append(b, document.createTextNode(text));
+    const stick = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 40;
+    chat.appendChild(el);
+    while (chat.children.length > 200) chat.firstChild.remove();
+    if (stick) chat.scrollTop = chat.scrollHeight;
+    return el;
+  }
+
+  // ---------- Conexión con el servidor local ----------
+  let ws;
+  function setStatus(state, text) { const s = $('status'); s.className = 'status ' + state; s.textContent = text; }
+
+  function openSocket() {
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === 'status') setStatus(m.state, m.text);
+      if (m.type === 'chat') {
+        const skip = shouldSkip(m.text);
+        const el = addMessage(m.user, m.text, skip);
+        if (!skip) enqueue({ user: m.user, text: m.text, el });
+      }
+    };
+    ws.onclose = () => { setStatus('off', 'Servidor local apagado. Ejecuta "npm start" y recarga.'); };
+  }
+
+  $('btnConnect').addEventListener('click', () => {
+    const name = $('user').value.trim();
+    if (!name) { setStatus('off', 'Escribe tu usuario de TikTok.'); return; }
+    synth.speak(new SpeechSynthesisUtterance(''));   // desbloquea el audio del navegador
+    if (!ws || ws.readyState !== 1) { setStatus('off', 'Sin conexión con el servidor local.'); return; }
+    ws.send(JSON.stringify({ type: 'connect', username: name }));
+  });
+  $('btnDisconnect').addEventListener('click', () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'disconnect' })));
+
+  $('btnTest').addEventListener('click', () => {
+    const el = addMessage('Prueba', 'Hola, así sonará el chat de tu directo.', false);
+    enqueue({ user: 'Prueba', text: 'Hola, así sonará el chat de tu directo.', el });
+  });
+  $('btnPause').addEventListener('click', () => {
+    paused = !paused;
+    $('btnPause').textContent = paused ? 'Reanudar lectura' : 'Pausar lectura';
+    if (!paused) pump();
+  });
+  $('btnSkip').addEventListener('click', () => { if (speaking) synth.cancel(); });
+  $('btnClear').addEventListener('click', () => {
+    queue.length = 0; synth.cancel(); chat.innerHTML = '<div class="empty">Aquí aparecerán los mensajes.</div>';
+  });
+  $('user').addEventListener('keydown', (e) => e.key === 'Enter' && $('btnConnect').click());
+
+  load(); openSocket();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "lector-chat-tiktok",
+  "version": "1.0.0",
+  "description": "Lee en voz alta el chat de tus directos de TikTok",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "express": "^4.19.2",
+    "tiktok-live-connector": "latest",
+    "ws": "^8.18.0"
+  }
+}
